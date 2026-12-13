@@ -1,0 +1,1239 @@
+{
+  "name": "DICON - PLAN DE OBRA",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "25a20fa1-5b3a-45ce-b96f-9a961d18a57f",
+      "name": "Recibir plan desde flujo principal",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [
+        -3088,
+        432
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const i=$input.first(),j=i.json,pdf=i.binary?.plan_pdf||i.binary?.data;\nif(!pdf)throw new Error('Falta binary.plan_pdf o binary.data');\nif(!j.chat_id||!j.telegram_user_id)throw new Error('Faltan datos del remitente');\nif(pdf.mimeType&&pdf.mimeType!=='application/pdf')throw new Error('Se necesita un PDF');\nreturn [{json:{...j,spreadsheet_id:'14DvAaTevXarWRcWIE-rAi5NQbZNueiQQui8Tiq7WM7o',carpeta_drive_id:'1Iqy8z2m9kSvoqnsyRSwH_Ai4gIsxXG9m',modelo_ia:'openai/gpt-4o-mini',plan_id:'PLAN-'+Date.now()+'-'+Math.random().toString(16).slice(2,8),fecha_carga:new Date().toISOString(),nombre_archivo:pdf.fileName||'plan.pdf'},binary:{data:pdf}}];"
+      },
+      "id": "4acb2a82-1344-4605-83c7-ca92d01b462c",
+      "name": "Configurar módulo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2784,
+        432
+      ]
+    },
+    {
+      "parameters": {
+        "name": "={{ $json.plan_id + '.pdf' }}",
+        "driveId": {
+          "__rl": true,
+          "value": "My Drive",
+          "mode": "list",
+          "cachedResultName": "My Drive",
+          "cachedResultUrl": "https://drive.google.com/drive/my-drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.carpeta_drive_id }}"
+        },
+        "options": {}
+      },
+      "id": "e7d4f746-541a-4357-87fb-858a89976d84",
+      "name": "Guardar PDF en Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        -64,
+        688
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "DFQdIscuDUj2bDnD",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "/**const origen=$('Configurar módulo').first();\nif(!$json.id)throw new Error('Drive no confirmó el guardado');\nreturn [{json:{...origen.json,pdf_drive_id:$json.id,pdf_url:$json.webViewLink||'https://drive.google.com/file/d/'+$json.id+'/view'},binary:origen.binary}];**/\nconst origen = $('Preparar PDF para guardar').first();\nconst entrada = $input.first().json;\nconst guardado = entrada.body || entrada;\n\nif (!guardado.id) {\n  throw new Error('Drive no confirmó el guardado del PDF.');\n}\n\nreturn [{\n  json: {\n    ...origen.json,\n    pdf_drive_id: guardado.id,\n    pdf_url:\n      guardado.webViewLink ||\n      'https://drive.google.com/file/d/' + guardado.id + '/view'\n  },\n  binary: origen.binary\n}];"
+      },
+      "id": "da39637d-5d4e-480d-9b62-58e0a00db52f",
+      "name": "Recuperar archivo y contexto",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        112,
+        688
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "⏳ Recibí el plan y guardé el PDF. Lo estoy procesando…",
+        "additionalFields": {}
+      },
+      "id": "34545e36-0a08-4515-b542-184ae1ba5f93",
+      "name": "Avisar procesando",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -2064,
+        432
+      ],
+      "webhookId": "c8b84935-b4ce-4641-9820-8c66de139b11",
+      "credentials": {
+        "telegramApi": {
+          "id": "haLuNrZu4X7v8VhQ",
+          "name": "Telegram account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst huella = $('Calcular huella del PDF').first().json;\nconst origen = $('Configurar módulo').first();\nconst pdf = origen.binary?.data;\n\nif (!pdf) {\n  throw new Error(\n    'No está disponible binary.data en Configurar módulo.'\n  );\n}\n\nreturn [{\n  json: huella,\n  binary: { data: pdf }\n}];"
+      },
+      "id": "8bcc19fa-f3f8-4afc-9b41-d55b28e0407a",
+      "name": "Restaurar PDF",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1824,
+        432
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "/**const origen = $('Recuperar archivo y contexto').first().json;**/\nconst origen = $('Calcular huella del PDF').first().json;\n\ntry {\n  const entrada = $input.first().json;\n  const texto = String(entrada.text || entrada.data || '')\n    .replace(/\\r/g, '')\n    .trim();\n\n  if (!texto) {\n    throw new Error('El PDF no tiene texto extraíble.');\n  }\n\n  const lineas = texto.split('\\n');\n  const posiciones = [];\n  let posicion = 0;\n\n  for (const linea of lineas) {\n    posiciones.push(posicion);\n    posicion += linea.length + 1;\n  }\n\n  const patronNombre =\n    /^(\\d+(?:\\.\\d+)*)\\s+([A-Za-zÁÉÍÓÚÜÑáéíóúüñ].*)$/;\n\n  const patronDuracion =\n    /^\\d+(?:[.,]\\d+)?\\s+d[ií]as?\\b/i;\n\n  function reconocerNombre(linea) {\n    if (patronDuracion.test(linea)) return null;\n\n    const resultado = linea.match(patronNombre);\n\n    return resultado\n      ? { codigo: resultado[1], nombre: resultado[2] }\n      : null;\n  }\n\n  const comienzos = [];\n\n  for (let i = 0; i < lineas.length; i++) {\n    const linea = lineas[i].trim();\n\n    let id = null;\n    let codigo = null;\n    let nombre = '';\n\n    if (/^\\d+$/.test(linea)) {\n      let siguiente = i + 1;\n\n      while (\n        siguiente < lineas.length &&\n        !lineas[siguiente].trim()\n      ) {\n        siguiente++;\n      }\n\n      const contenido = (lineas[siguiente] || '').trim();\n      const reconocido = reconocerNombre(contenido);\n\n      if (reconocido) {\n        id = linea;\n        codigo = reconocido.codigo;\n        nombre = reconocido.nombre;\n      } else if (\n        linea === '0' &&\n        /^plan(?:ing|ning|ificaci[oó]n)?\\b/i.test(contenido)\n      ) {\n        id = linea;\n        nombre = contenido;\n      }\n    } else {\n      const fila = linea.match(/^(\\d+)\\s{2,}(.+)$/);\n\n      if (fila) {\n        const contenido = fila[2].trim();\n        const reconocido = reconocerNombre(contenido);\n\n        if (reconocido) {\n          id = fila[1];\n          codigo = reconocido.codigo;\n          nombre = reconocido.nombre.split(/\\s{2,}/)[0];\n        } else if (\n          fila[1] === '0' &&\n          /^plan(?:ing|ning|ificaci[oó]n)?\\b/i.test(contenido)\n        ) {\n          id = '0';\n          nombre = contenido.split(/\\s{2,}/)[0];\n        }\n      }\n    }\n\n    if (id !== null) {\n      comienzos.push({\n        id,\n        codigo,\n        nombre,\n        inicio: posiciones[i]\n      });\n    }\n  }\n\n  if (!comienzos.length) {\n    throw new Error(\n      'No reconocí las filas y códigos del cronograma.'\n    );\n  }\n\n  const ids = new Set();\n  let anterior = -1;\n\n  for (const fila of comienzos) {\n    if (ids.has(fila.id) || Number(fila.id) <= anterior) {\n      throw new Error(\n        'Hay identificadores repetidos o desordenados.'\n      );\n    }\n\n    ids.add(fila.id);\n    anterior = Number(fila.id);\n  }\n\n  const filas = comienzos.map((fila, indice) => ({\n    ...fila,\n    contenido: texto.slice(\n      fila.inicio,\n      comienzos[indice + 1]?.inicio ?? texto.length\n    ).trim()\n  }));\n\n  const codigos = new Set(\n    filas.map(fila => fila.codigo).filter(Boolean)\n  );\n\n  const duracion = /\\b\\d+(?:[.,]\\d+)?\\s+d[ií]as?\\b/i;\n\n  const metadatos =\n    /^(?:\\d+(?:[.,]\\d+)?(?:\\s|$)|(?:lun|mar|mi[eé]|jue|vie|s[aá]b|dom)\\b|\\d+%|Id$|Proyecto:|DICON)/i;\n\n  const items = filas.map(fila => {\n    const partes = fila.contenido\n      .split('\\n')\n      .map(linea => linea.trim())\n      .filter(Boolean);\n\n    let nombre = fila.nombre;\n\n    if (partes[0] === fila.id) {\n      const fragmentos = [];\n\n      for (let i = 1; i < partes.length; i++) {\n        let linea = partes[i];\n\n        if (i === 1) {\n          if (fila.codigo) {\n            linea = linea.slice(fila.codigo.length).trim();\n          }\n        } else if (metadatos.test(linea)) {\n          break;\n        }\n\n        const comienzoDuracion = linea.search(duracion);\n\n        if (comienzoDuracion >= 0) {\n          const fragmento = linea\n            .slice(0, comienzoDuracion)\n            .trim();\n\n          if (fragmento) fragmentos.push(fragmento);\n          break;\n        }\n\n        fragmentos.push(linea);\n      }\n\n      if (fragmentos.length) {\n        nombre = fragmentos.join(' ')\n          .replace(/\\s+/g, ' ')\n          .trim();\n      }\n    }\n\n    const tieneSubtareas = fila.codigo &&\n      filas.some(otra =>\n        otra.codigo &&\n        otra.codigo.startsWith(fila.codigo + '.')\n      );\n\n    const padre = fila.codigo?.includes('.')\n      ? fila.codigo.slice(0, fila.codigo.lastIndexOf('.'))\n      : null;\n\n    const unidad = nombre.match(\n      /\\((m[23²³]|kg|ml|unidades?)\\)/i\n    );\n\n    const ancestros = filas\n      .filter(otra =>\n        otra.codigo &&\n        fila.codigo &&\n        fila.codigo.startsWith(otra.codigo + '.')\n      )\n      .sort((a, b) => b.codigo.length - a.codigo.length);\n\n    const sector = [\n  nombre,\n  ...ancestros.map(otra => otra.nombre)\n].map(valor =>\n  String(valor).split(duracion)[0].trim()\n).map(valor =>\n  valor.match(\n    /\\b(Nave\\s+\\d+|Oficinas|Guardia|Sala de Bombas)\\b/i\n  )?.[0]\n).find(Boolean) || null;\n\n    const esProyecto = fila.id === '0' && !fila.codigo;\n    const esHito = /\\b0(?:[.,]0+)?\\s+d[ií]as?\\b/i\n      .test(fila.contenido);\n\n    return {\n      id_cronograma: Number(fila.id),\n      codigo_item: fila.codigo,\n      nombre_item: nombre,\n      codigo_padre:\n        padre && codigos.has(padre) ? padre : null,\n      sector,\n      tipo_item: tieneSubtareas || esProyecto\n        ? 'resumen'\n        : esHito ? 'hito' : 'tarea',\n      unidad: unidad ? unidad[1] : null\n    };\n  });\n\n  const proyecto = items.find(item =>\n    item.id_cronograma === 0 && !item.codigo_item\n  );\n\n  const nombreArchivo = String(origen.nombre_archivo || '')\n    .replace(/\\.pdf$/i, '')\n    .replace(/^PLAN\\s+DE\\s+OBRA\\s*/i, '')\n    .trim();\n\n  const titulo = proyecto\n    ? proyecto.nombre_item.replace(/^plan(?:ing|ning)?\\s*/i, '')\n    : '';\n\n  const archivoDescriptivo =\n    !/^(?:plan|file[_ -]?\\d+)$/i.test(nombreArchivo)\n      ? nombreArchivo\n      : '';\n\n  const obra = String(\n    origen.obra_sugerida || titulo || archivoDescriptivo\n  ).trim();\n\n  const preguntas = [];\n\n  if (!obra) {\n    preguntas.push(\n      'No pude identificar la obra en el título del cronograma.'\n    );\n  }\n\n  if (items.some(item => !item.nombre_item)) {\n    preguntas.push('Hay filas sin nombre de tarea.');\n  }\n\n  const otrosNombres = [...new Set(\n    lineas\n      .map(linea => linea.match(/OBRA\\s*:\\s*(.+)/i)?.[1]?.trim())\n      .filter(Boolean)\n  )];\n\n  const advertencias = [];\n\n  if (\n    otrosNombres.some(nombre =>\n      nombre.toLowerCase() !== obra.toLowerCase()\n    )\n  ) {\n    advertencias.push(\n      'Se usó el título principal del cronograma. ' +\n      'Otros encabezados: ' + otrosNombres.join(' / ')\n    );\n  }\n\n  return [{\n    json: {\n      ...origen,\n      texto_plan: texto,\n      obra_nombre: obra,\n      plan_extraido: {\n        obra_nombre: obra,\n        obra_ambigua: !obra,\n        extraccion_completa: preguntas.length === 0,\n        advertencias,\n        preguntas,\n        items\n      },\n      preguntas: preguntas.join('\\n'),\n      requiere_aclaracion: preguntas.length > 0,\n      cantidad_items: items.length,\n      metodo_lectura: 'tabla_por_id_y_codigo'\n    }\n  }];\n\n} catch (error) {\n  const mensaje = error instanceof Error\n    ? error.message\n    : String(error);\n\n  return [{\n    json: {\n      ...origen,\n      plan_extraido: { items: [] },\n      obra_nombre: '',\n      cantidad_items: 0,\n      preguntas: 'No pude leer la tabla del plan: ' + mensaje,\n      requiere_aclaracion: true\n    }\n  }];\n}"
+      },
+      "id": "83243f0d-a099-4329-9231-6893f992666e",
+      "name": "Comprobar lectura",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1312,
+        352
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "aclaracion",
+              "leftValue": "={{ $json.requiere_aclaracion }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "49306e46-3b6b-4d68-9074-c38b97d2da4c",
+      "name": "¿Necesita aclaración?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -1072,
+        352
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ '⚠️ Guardé el PDF, pero necesito una aclaración:\\n'+$json.preguntas.slice(0,2500)+'\\nReenviá el PDF con #plan y la aclaración correspondiente.\\n'+$json.pdf_url }}",
+        "additionalFields": {}
+      },
+      "id": "9b20be69-2385-4627-8f71-5cc833edc744",
+      "name": "Pedir aclaración",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -880,
+        256
+      ],
+      "webhookId": "c5aa0163-5e5a-4b76-a332-991392617882",
+      "credentials": {
+        "telegramApi": {
+          "id": "haLuNrZu4X7v8VhQ",
+          "name": "Telegram account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const p=$('Comprobar lectura').first().json;return [{json:{estado:'requiere_aclaracion',plan_id:p.plan_id,chat_id:p.chat_id,preguntas:p.preguntas,pdf_url:p.pdf_url}}];"
+      },
+      "id": "4e759e1e-2d0c-4085-88e7-f74656182bbb",
+      "name": "Devolver aclaración",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -640,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "/**const p=$('Comprobar lectura').first().json;**/\nconst p = $('Recuperar archivo y contexto').first().json;\nconst columnas=['parte_id','fecha','obra','remitente','frente_nave','clima','personal_por_contratista','tareas_realizadas','fotos','bloqueos_faltantes','solucion_o_ayuda','orden_limpieza_pct','epp_pct','imagen_pct','cumplimiento_plan_dia','recuperacion_incumplimientos','adicionales_significativos'];\nconst mapa=p.plan_extraido.items.map((it,i)=>({...it,prefijo:String(it.codigo_item??it.id_cronograma??i+1)+' | '+(it.sector?String(it.sector)+' | ':'')+String(it.nombre_item).slice(0,120)}));\nfor(const it of mapa.filter(it=>it.tipo_item!=='resumen'))for(const campo of ['cantidad_dia','unidad','avance_acumulado_pct'])columnas.push(it.prefijo+' | '+campo);\nif(new Set(columnas).size!==columnas.length)throw new Error('Encabezados duplicados. Revisar códigos de tareas.');\nconst titulo=(p.obra_nombre.replace(/[:\\\\/\\?*\\[\\]]/g,' ').trim().slice(0,65)||'Obra')+' '+p.plan_id.slice(-12);\nconst hojaRegistro=titulo+' REG';\nconst mapaJson=JSON.stringify(mapa);\nif(mapaJson.length>45000)throw new Error('El plan necesita dividir su catálogo en varias celdas antes de continuar.');\nconst camposRegistro=['plan_id','obra','estado','spreadsheet_id','hoja','pdf_url','usuario','fecha_carga','mapa_items_json'];\nconst filaRegistro=[p.plan_id,p.obra_nombre,'listo',p.spreadsheet_id,titulo,p.pdf_url,String(p.telegram_user_id),p.fecha_carga,mapaJson];\nconst rango=t=>\"'\"+t.replace(/'/g,\"''\")+\"'!A1\";\nreturn [{json:{plan_id:p.plan_id,obra:p.obra_nombre,chat_id:p.chat_id,spreadsheet_id:p.spreadsheet_id,pdf_url:p.pdf_url,titulo,hoja_registro:hojaRegistro,cantidad_items:mapa.length,crear:{requests:[{addSheet:{properties:{title:titulo,gridProperties:{rowCount:1000,columnCount:Math.max(26,columnas.length)}}}},{addSheet:{properties:{title:hojaRegistro,gridProperties:{rowCount:10,columnCount:26}}}}]},escribir:{valueInputOption:'RAW',data:[{range:rango(titulo),values:[columnas]},{range:rango(hojaRegistro),values:[camposRegistro,filaRegistro]}]}}}];"
+      },
+      "id": "3532fe65-8c1d-4c87-a7c8-b8ab7a24e615",
+      "name": "Preparar columnas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -128,
+        544
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://sheets.googleapis.com/v4/spreadsheets/'+$('Preparar columnas').first().json.spreadsheet_id+'/values:batchUpdate' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Preparar columnas').first().json.escribir) }}",
+        "options": {}
+      },
+      "id": "0c12d650-3146-434b-8ab2-e431b8292a74",
+      "name": "Escribir encabezados",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        320,
+        544
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "9AeqPurrHERYqmkd",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const p = $items('Preparar columnas')[0].json;\nconst respuesta = $items('Crear hojas1')[0].json;\nconst datos = respuesta.body || respuesta;\n\nconst id = datos.replies?.[0]?.addSheet?.properties?.sheetId;\n\nif (id == null) {\n  throw new Error('Google Sheets no devolvió el ID de la hoja.');\n}\n\nreturn [{\n  json: {\n    estado: 'listo',\n    plan_id: p.plan_id,\n    obra: p.obra,\n    chat_id: p.chat_id,\n    spreadsheet_id: p.spreadsheet_id,\n    hoja: p.titulo,\n    hoja_registro: p.hoja_registro,\n    sheet_id: id,\n    cantidad_items: p.cantidad_items,\n    pdf_url: p.pdf_url,\n    url:\n      'https://docs.google.com/spreadsheets/d/' +\n      p.spreadsheet_id + '/edit#gid=' + id\n  }\n}];"
+      },
+      "id": "a0aa069d-d479-4652-853c-791821f10009",
+      "name": "Resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        528,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ ($json.reutilizado\n    ? '✅ Este plan ya estaba cargado. Se conservó el seguimiento existente.'\n    : '✅ Plan procesado. Hoja de seguimiento preparada.')\n  + '\\nObra: '\n  + String($json.obra || '')\n      .replace(/&/g, '&amp;')\n      .replace(/</g, '&lt;')\n      .replace(/>/g, '&gt;')\n  + '\\n\\n<a href=\"' + $json.url + '\">📊 Abrir seguimiento</a>'\n  + '\\n<a href=\"' + $json.pdf_url + '\">📄 Ver PDF del plan</a>'\n  + '\\n<a href=\"https://drive.google.com/drive/folders/1Iqy8z2m9kSvoqnsyRSwH_Ai4gIsxXG9m\">📁 Abrir carpeta de planes</a>'\n}}",
+        "additionalFields": {
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "9882eba8-4cbc-42d6-91b1-0e289ecdd2b5",
+      "name": "Avisar listo",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2400,
+        288
+      ],
+      "webhookId": "bc4e6ea6-c506-4105-acda-fc7c45a1a739",
+      "credentials": {
+        "telegramApi": {
+          "id": "haLuNrZu4X7v8VhQ",
+          "name": "Telegram account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{\n  json: $items('Recuperar resultado final')[0].json\n}];"
+      },
+      "id": "10051a47-1e80-483d-b935-77556ac381cc",
+      "name": "Devolver resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2656,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "options": {}
+      },
+      "id": "a566dbde-a54c-4d80-9ed0-6f69fd28fb82",
+      "name": "Extraer texto del PDF1",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        -1584,
+        432
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Configurar módulo').first().json.chat_id }}",
+        "text": "={{ '✅ PDF leído. Caracteres extraídos: ' + String($json.text || $json.data || '').length }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -1328,
+        512
+      ],
+      "id": "1cd4c614-9516-4e39-a085-1e12c0b07b73",
+      "name": "Send a text message",
+      "webhookId": "ff39b747-cf34-4b2b-a0ed-38911c35bc72",
+      "credentials": {
+        "telegramApi": {
+          "id": "haLuNrZu4X7v8VhQ",
+          "name": "Telegram account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://sheets.googleapis.com/v4/spreadsheets/'+$json.spreadsheet_id+':batchUpdate' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.crear) }}",
+        "options": {}
+      },
+      "id": "f19dcf23-7aba-4bdc-b6c9-7cad51af7d02",
+      "name": "Crear hojas1",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        80,
+        544
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "9AeqPurrHERYqmkd",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const resultado = $input.first().json;\nconst origen = $items('Configurar módulo')[0].json;\n\nif (resultado.estado !== 'listo') {\n  throw new Error('El plan todavía no terminó de guardarse.');\n}\n\nconst obra = String(resultado.obra || '').trim();\n\nconst claveObra = obra\n  .normalize('NFD')\n  .replace(/[\\u0300-\\u036f]/g, '')\n  .toUpperCase()\n  .replace(/[^A-Z0-9]+/g, '-')\n  .replace(/^-+|-+$/g, '');\n\nif (!claveObra) {\n  throw new Error('No se pudo identificar la obra.');\n}\n\nif (\n  !resultado.plan_id ||\n  !resultado.spreadsheet_id ||\n  !resultado.hoja ||\n  !resultado.hoja_registro ||\n  !origen.fecha_carga\n) {\n  throw new Error('Faltan referencias del plan guardado.');\n}\n\nreturn [{\n  json: {\n    obra_id: origen.obra_id || 'OBRA-' + claveObra,\n    obra_nombre: obra,\n    plan_id: resultado.plan_id,\n    spreadsheet_id: resultado.spreadsheet_id,\n    hoja: resultado.hoja,\n    hoja_registro: resultado.hoja_registro,\n    fecha_carga: origen.fecha_carga,\n    pdf_url: resultado.pdf_url || ''\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        752,
+        560
+      ],
+      "id": "28c496cb-ca2c-4149-850c-590590b9d684",
+      "name": "prepara registro vigente"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "14DvAaTevXarWRcWIE-rAi5NQbZNueiQQui8Tiq7WM7o",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "planes_vigentes",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "obra_id": "={{ $json.obra_id }}",
+            "obra_nombre": "={{ $json.obra_nombre }}",
+            "plan_id": "={{ $json.plan_id }}",
+            "spreadsheet_id": "=\t{{ $json.spreadsheet_id }}",
+            "hoja": "={{ $json.hoja }}",
+            "hoja_registro": "={{ $json.hoja_registro }}",
+            "fecha_carga": "={{ $json.fecha_carga }}",
+            "pdf_url": "={{ $json.pdf_url }}"
+          },
+          "matchingColumns": [
+            "obra_id"
+          ],
+          "schema": [
+            {
+              "id": "obra_id",
+              "displayName": "obra_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "obra_nombre",
+              "displayName": "obra_nombre",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "plan_id",
+              "displayName": "plan_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "spreadsheet_id",
+              "displayName": "spreadsheet_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "hoja",
+              "displayName": "hoja",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "hoja_registro",
+              "displayName": "hoja_registro",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "fecha_carga",
+              "displayName": "fecha_carga",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "pdf_url",
+              "displayName": "pdf_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        976,
+        560
+      ],
+      "id": "0675d1bf-57b3-47b8-9d7b-5f4b99a13713",
+      "name": "Actualizar plan vigente",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "9AeqPurrHERYqmkd",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{\n  json: $items('Resultado')[0].json\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        544
+      ],
+      "id": "fcbea9e7-e31e-42b1-bb22-15d7e5f2b925",
+      "name": "Recuperar resultado del plan"
+    },
+    {
+      "parameters": {
+        "url": "={{ 'https://sheets.googleapis.com/v4/spreadsheets/'\n  + $json.spreadsheet_id\n  + '/values/'\n  + encodeURIComponent(\"'planes_vigentes'!A1:H\")\n}}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        -864,
+        432
+      ],
+      "id": "5ef7f612-8141-41f7-abf3-5a1a8ee11f07",
+      "name": "Consultar plan vigente",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "9AeqPurrHERYqmkd",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const lectura = $items('Comprobar lectura')[0].json;\nconst respuesta = $input.first().json;\n\nconst filas = respuesta.values || [];\nconst encabezados = filas[0] || [];\n\nconst obligatorios = [\n  'obra_id',\n  'obra_nombre',\n  'plan_id',\n  'spreadsheet_id',\n  'hoja',\n  'hoja_registro',\n  'fecha_carga',\n  'pdf_url'\n];\n\nfor (const campo of obligatorios) {\n  if (!encabezados.includes(campo)) {\n    throw new Error(\n      'Falta la columna ' + campo + ' en planes_vigentes.'\n    );\n  }\n}\n\nconst claveObra = String(lectura.obra_nombre || '')\n  .normalize('NFD')\n  .replace(/[\\u0300-\\u036f]/g, '')\n  .toUpperCase()\n  .replace(/[^A-Z0-9]+/g, '-')\n  .replace(/^-+|-+$/g, '');\n\nif (!claveObra) {\n  throw new Error('No se pudo identificar la obra.');\n}\n\nconst obraId = lectura.obra_id || 'OBRA-' + claveObra;\n\nconst registros = filas.slice(1).map(fila =>\n  Object.fromEntries(\n    encabezados.map((campo, indice) => [\n      campo,\n      String(fila[indice] ?? '').trim()\n    ])\n  )\n);\n\nconst coincidencias = registros.filter(\n  registro => registro.obra_id === obraId\n);\n\nif (coincidencias.length > 1) {\n  throw new Error(\n    'Hay más de un registro vigente para esta obra.'\n  );\n}\n\nconst vigente = coincidencias[0] || null;\n\nif (\n  vigente &&\n  vigente.spreadsheet_id !== lectura.spreadsheet_id\n) {\n  throw new Error(\n    'El registro vigente apunta a otra planilla.'\n  );\n}\n\nreturn [{\n  json: {\n    ...lectura,\n    obra_id: obraId,\n    hay_plan_vigente: vigente !== null,\n    plan_vigente: vigente\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -624,
+        448
+      ],
+      "id": "5dcb98e7-92b6-4c92-beb5-85f79daf6eb6",
+      "name": "Identificar plan vigente"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "fe2fb07f-5b6d-4930-98b4-153d1b544c1f",
+              "leftValue": "={{ $json.hay_plan_vigente }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -384,
+        448
+      ],
+      "id": "a538481b-176c-494a-add7-dab642014e1b",
+      "name": "¿Existe plan vigente?"
+    },
+    {
+      "parameters": {
+        "jsCode": "/**const datos = $input.first().json;\n\nconst actualId = String(datos.pdf_drive_id || '').trim();\nconst anteriorURL = String(datos.plan_vigente?.pdf_url || '');\n\nconst anteriorId =\n  anteriorURL.match(/\\/d\\/([A-Za-z0-9_-]+)/)?.[1] ||\n  anteriorURL.match(/[?&]id=([A-Za-z0-9_-]+)/)?.[1] ||\n  '';\n\nif (!actualId || !anteriorId) {\n  throw new Error(\n    'No se pudieron identificar los dos PDFs para compararlos.'\n  );\n}\n\nfunction preparar(rol, id) {\n  return {\n    json: {\n      rol,\n      archivo_id: id,\n      url:\n        'https://www.googleapis.com/drive/v3/files/' +\n        encodeURIComponent(id) +\n        '?fields=id,md5Checksum&supportsAllDrives=true'\n    },\n    pairedItem: { item: 0 }\n  };\n}\n\nreturn [\n  preparar('actual', actualId),\n  preparar('anterior', anteriorId)\n];**/\nconst datos = $input.first().json;\n\nconst anteriorURL = String(\n  datos.plan_vigente?.pdf_url || ''\n);\n\nconst anteriorId =\n  anteriorURL.match(/\\/d\\/([A-Za-z0-9_-]+)/)?.[1] ||\n  anteriorURL.match(/[?&]id=([A-Za-z0-9_-]+)/)?.[1] ||\n  '';\n\nif (!anteriorId) {\n  throw new Error('No pude identificar el PDF del plan vigente.');\n}\n\nreturn [{\n  json: {\n    rol: 'anterior',\n    archivo_id: anteriorId,\n    url:\n      'https://www.googleapis.com/drive/v3/files/' +\n      encodeURIComponent(anteriorId) +\n      '?fields=id,md5Checksum&supportsAllDrives=true'\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -208,
+        304
+      ],
+      "id": "f6e2e6fe-e8fd-4b1d-9767-6bd0ed26b9c8",
+      "name": "Preparar comparación de PDF"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        0,
+        304
+      ],
+      "id": "eac04c19-f151-4413-abc3-bc1ff7e8da57",
+      "name": "Consultar huellas PDF",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "DFQdIscuDUj2bDnD",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "/**const contexto = $items('Identificar plan vigente')[0].json;\n\nconst consultas = $items('Preparar comparación de PDF')\n  .map(item => item.json);\n\nconst respuestas = $input.all()\n  .map(item => item.json.body || item.json);\n\nfunction obtenerHuella(rol) {\n  const consulta = consultas.find(item => item.rol === rol);\n\n  if (!consulta) {\n    throw new Error('Falta la consulta del PDF ' + rol);\n  }\n\n  const respuesta = respuestas.find(\n    item => String(item.id) === String(consulta.archivo_id)\n  );\n\n  const huella = String(\n    respuesta?.md5Checksum || ''\n  ).trim();\n\n  if (!/^[a-f0-9]{32}$/i.test(huella)) {\n    throw new Error(\n      'No se pudo obtener la huella del PDF ' + rol\n    );\n  }\n\n  return huella.toLowerCase();\n}\n\nreturn [{\n  json: {\n    ...contexto,\n    mismo_pdf:\n      obtenerHuella('actual') === obtenerHuella('anterior')\n  }\n}];**/\nconst contexto = $('Identificar plan vigente').first().json;\n\nconst entrada = $input.first().json;\nconst anterior = entrada.body || entrada;\n\nconst consulta = $('Preparar comparación de PDF').first().json;\n\nconst actualMD5 = String(contexto.pdf_md5 || '')\n  .trim()\n  .toLowerCase();\n\nconst anteriorMD5 = String(anterior.md5Checksum || '')\n  .trim()\n  .toLowerCase();\n\nif (String(anterior.id || '') !== String(consulta.archivo_id)) {\n  throw new Error('La respuesta de Drive no corresponde al PDF vigente.');\n}\n\nif (!/^[a-f0-9]{32}$/.test(actualMD5)) {\n  throw new Error('No se obtuvo una huella MD5 válida del PDF recibido.');\n}\n\nif (!/^[a-f0-9]{32}$/.test(anteriorMD5)) {\n  throw new Error('No se obtuvo una huella MD5 válida del PDF vigente.');\n}\n\nreturn [{\n  json: {\n    ...contexto,\n    mismo_pdf: actualMD5 === anteriorMD5\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        256,
+        304
+      ],
+      "id": "51d296ca-94d9-4cad-98be-48f5c70c702a",
+      "name": "Comparar PDF"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "03449731-1aeb-49fe-a0cf-48889fd0be77",
+              "leftValue": "={{ $json.mismo_pdf }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        464,
+        304
+      ],
+      "id": "7eb69c3b-c3a9-4f59-a9cf-49257e5d2d8c",
+      "name": "¿Es el mismo PDF?"
+    },
+    {
+      "parameters": {
+        "jsCode": "const actual = $input.first().json;\nconst vigente = actual.plan_vigente;\n\nif (\n  !vigente ||\n  !vigente.plan_id ||\n  !vigente.hoja ||\n  !vigente.hoja_registro\n) {\n  throw new Error(\n    'La referencia del plan vigente está incompleta.'\n  );\n}\n\nreturn [{\n  json: {\n    estado: 'listo',\n    reutilizado: true,\n    obra_id: actual.obra_id,\n    obra: vigente.obra_nombre || actual.obra_nombre,\n    plan_id: vigente.plan_id,\n    spreadsheet_id: vigente.spreadsheet_id,\n    hoja: vigente.hoja,\n    hoja_registro: vigente.hoja_registro,\n    fecha_carga: vigente.fecha_carga,\n    pdf_url: vigente.pdf_url,\n    chat_id: actual.chat_id,\n    cantidad_items: actual.plan_extraido?.items?.length || 0,\n    sheet_id: null\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        704,
+        272
+      ],
+      "id": "d4af885c-a858-4a6c-a3e3-ac9a9be33b92",
+      "name": "Reutilizar plan vigente"
+    },
+    {
+      "parameters": {
+        "jsCode": "const resultado = $input.first().json;\nconst contexto = $items('Identificar plan vigente')[0].json;\n\nif (\n  !resultado.spreadsheet_id ||\n  !resultado.hoja ||\n  !resultado.hoja_registro\n) {\n  throw new Error('Faltan las referencias de las hojas.');\n}\n\nreturn [{\n  json: {\n    ...resultado,\n    obra_id: resultado.obra_id || contexto.obra_id,\n    reutilizado: resultado.reutilizado === true,\n    hoja_anterior: contexto.plan_vigente?.hoja || '',\n    registro_anterior:\n      contexto.plan_vigente?.hoja_registro || '',\n    url_pestanas:\n      'https://sheets.googleapis.com/v4/spreadsheets/' +\n      resultado.spreadsheet_id +\n      '?fields=sheets.properties'\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1312,
+        224
+      ],
+      "id": "5a06300e-9601-4e42-bec7-170892271071",
+      "name": "Preparar revisión de pestañas"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url_pestanas }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1536,
+        224
+      ],
+      "id": "43b8a282-0e29-4a7c-bd60-bedd51da75ff",
+      "name": "Consultar pestañas",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "9AeqPurrHERYqmkd",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const datos = $items('Preparar revisión de pestañas')[0].json;\nconst entrada = $input.first().json;\nconst respuesta = entrada.body || entrada;\nconst hojas = (respuesta.sheets || []).map(item => item.properties);\n\nconst vigente = hojas.find(hoja =>\n  (datos.sheet_id != null &&\n    String(hoja.sheetId) === String(datos.sheet_id)) ||\n  hoja.title === datos.hoja\n);\n\nif (!vigente) {\n  throw new Error('No se encontró la hoja vigente.');\n}\n\nif (!hojas.some(hoja => hoja.title === datos.hoja_registro)) {\n  throw new Error('No se encontró la hoja REG vigente.');\n}\n\nfunction normalizar(texto) {\n  return String(texto || '')\n    .normalize('NFD')\n    .replace(/[\\u0300-\\u036f]/g, '')\n    .toUpperCase()\n    .replace(/[^A-Z0-9]+/g, '-')\n    .replace(/^-+|-+$/g, '');\n}\n\nconst prohibidos = new Set([\n  ':', String.fromCharCode(92), '/', '?', '*', '[', ']'\n]);\n\nconst baseObra = [...String(datos.obra || '')]\n  .map(letra => prohibidos.has(letra) ? ' ' : letra)\n  .join('')\n  .trim()\n  .slice(0, 65);\n\nconst solicitudes = [];\n\nfunction cambiarVisibilidad(hoja, ocultar) {\n  if (Boolean(hoja.hidden) === ocultar) return;\n\n  solicitudes.push({\n    updateSheetProperties: {\n      properties: {\n        sheetId: hoja.sheetId,\n        hidden: ocultar\n      },\n      fields: 'hidden'\n    }\n  });\n}\n\n// Primero asegura que la hoja vigente esté visible.\ncambiarVisibilidad(vigente, false);\n\nfor (const hoja of hojas) {\n  if (hoja.sheetId === vigente.sheetId) continue;\n\n  const esRegistro =\n    hoja.title === datos.hoja_registro ||\n    hoja.title === datos.registro_anterior ||\n    hoja.title.toLowerCase() === 'planes_vigentes' ||\n    /\\s\\d{5}-[a-f0-9]{6} REG$/i.test(hoja.title);\n\n  const version = hoja.title.match(\n    /^(.*)\\s\\d{5}-[a-f0-9]{6}$/i\n  );\n\n  const esVersionDeLaObra = version &&\n    normalizar(version[1]) === normalizar(baseObra);\n\n  const esHojaAnterior =\n    Boolean(datos.hoja_anterior) &&\n    hoja.title === datos.hoja_anterior;\n\n  if (esRegistro || esVersionDeLaObra || esHojaAnterior) {\n    cambiarVisibilidad(hoja, true);\n  }\n}\n\nreturn [{\n  json: {\n    resultado: {\n      ...datos,\n      sheet_id: vigente.sheetId,\n      url:\n        'https://docs.google.com/spreadsheets/d/' +\n        datos.spreadsheet_id + '/edit#gid=' + vigente.sheetId\n    },\n    solicitudes,\n    hay_cambios: solicitudes.length > 0,\n    url_actualizar:\n      'https://sheets.googleapis.com/v4/spreadsheets/' +\n      datos.spreadsheet_id + ':batchUpdate'\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1744,
+        224
+      ],
+      "id": "6849cb29-0577-4038-8924-6c2ebbb28ee8",
+      "name": "Definir visibilidad"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "b8737c46-d3bf-4e74-a35a-a853950d65b7",
+              "leftValue": "={{ $json.hay_cambios }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1936,
+        224
+      ],
+      "id": "45cf7fae-c048-465d-954d-cee02a46c1f0",
+      "name": "¿Hay cambios de visibilidad?"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{\n  json: $items('Definir visibilidad')[0].json.resultado\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2448,
+        96
+      ],
+      "id": "80a28a44-d620-4064-a2de-88a318f88a4d",
+      "name": "Recuperar resultado final"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url_actualizar.trim() }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { requests: $json.solicitudes } }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2160,
+        128
+      ],
+      "id": "ba3132e1-251a-4fe6-a2ee-7639a8d68922",
+      "name": "Aplicar visibilidad",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "9AeqPurrHERYqmkd",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "binaryData": true,
+        "type": "MD5",
+        "dataPropertyName": "pdf_md5"
+      },
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        -2464,
+        448
+      ],
+      "id": "5f04780c-fa6a-4aae-8dd6-76c6343e8c8d",
+      "name": "Calcular huella del PDF"
+    },
+    {
+      "parameters": {
+        "jsCode": "const datos = $input.first().json;\nconst origen = $('Configurar módulo').first();\nconst pdf = origen.binary?.data;\n\nif (!pdf) {\n  throw new Error(\n    'No está disponible el PDF original para guardarlo.'\n  );\n}\n\nreturn [{\n  json: datos,\n  binary: { data: pdf }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -304,
+        640
+      ],
+      "id": "32f5ad1f-8409-4d46-a034-cef340b22ebc",
+      "name": "Preparar PDF para guardar"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Recibir plan desde flujo principal": {
+      "main": [
+        [
+          {
+            "node": "Configurar módulo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configurar módulo": {
+      "main": [
+        [
+          {
+            "node": "Calcular huella del PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar PDF en Drive": {
+      "main": [
+        [
+          {
+            "node": "Recuperar archivo y contexto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recuperar archivo y contexto": {
+      "main": [
+        [
+          {
+            "node": "Preparar columnas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Avisar procesando": {
+      "main": [
+        [
+          {
+            "node": "Restaurar PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restaurar PDF": {
+      "main": [
+        [
+          {
+            "node": "Extraer texto del PDF1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Comprobar lectura": {
+      "main": [
+        [
+          {
+            "node": "¿Necesita aclaración?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Necesita aclaración?": {
+      "main": [
+        [
+          {
+            "node": "Pedir aclaración",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Consultar plan vigente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pedir aclaración": {
+      "main": [
+        [
+          {
+            "node": "Devolver aclaración",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar columnas": {
+      "main": [
+        [
+          {
+            "node": "Crear hojas1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Escribir encabezados": {
+      "main": [
+        [
+          {
+            "node": "Resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resultado": {
+      "main": [
+        [
+          {
+            "node": "prepara registro vigente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Avisar listo": {
+      "main": [
+        [
+          {
+            "node": "Devolver resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extraer texto del PDF1": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Comprobar lectura",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a text message": {
+      "main": [
+        []
+      ]
+    },
+    "Crear hojas1": {
+      "main": [
+        [
+          {
+            "node": "Escribir encabezados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "prepara registro vigente": {
+      "main": [
+        [
+          {
+            "node": "Actualizar plan vigente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Actualizar plan vigente": {
+      "main": [
+        [
+          {
+            "node": "Recuperar resultado del plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recuperar resultado del plan": {
+      "main": [
+        [
+          {
+            "node": "Preparar revisión de pestañas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar plan vigente": {
+      "main": [
+        [
+          {
+            "node": "Identificar plan vigente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Existe plan vigente?": {
+      "main": [
+        [
+          {
+            "node": "Preparar comparación de PDF",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Preparar PDF para guardar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Identificar plan vigente": {
+      "main": [
+        [
+          {
+            "node": "¿Existe plan vigente?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar comparación de PDF": {
+      "main": [
+        [
+          {
+            "node": "Consultar huellas PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar huellas PDF": {
+      "main": [
+        [
+          {
+            "node": "Comparar PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Comparar PDF": {
+      "main": [
+        [
+          {
+            "node": "¿Es el mismo PDF?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Es el mismo PDF?": {
+      "main": [
+        [
+          {
+            "node": "Reutilizar plan vigente",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Preparar PDF para guardar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reutilizar plan vigente": {
+      "main": [
+        [
+          {
+            "node": "Preparar revisión de pestañas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar revisión de pestañas": {
+      "main": [
+        [
+          {
+            "node": "Consultar pestañas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar pestañas": {
+      "main": [
+        [
+          {
+            "node": "Definir visibilidad",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Definir visibilidad": {
+      "main": [
+        [
+          {
+            "node": "¿Hay cambios de visibilidad?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Hay cambios de visibilidad?": {
+      "main": [
+        [
+          {
+            "node": "Aplicar visibilidad",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Recuperar resultado final",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aplicar visibilidad": {
+      "main": [
+        [
+          {
+            "node": "Recuperar resultado final",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recuperar resultado final": {
+      "main": [
+        [
+          {
+            "node": "Avisar listo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calcular huella del PDF": {
+      "main": [
+        [
+          {
+            "node": "Avisar procesando",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar PDF para guardar": {
+      "main": [
+        [
+          {
+            "node": "Guardar PDF en Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "476ac322-4890-4ff1-bdeb-1791b0a44e26",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "4bdea69dc052c40f8aaee91d3af332b4a131819bb9d43f6b89a8b53aa25cf270"
+  },
+  "nodeGroups": [],
+  "id": "5zpA0LPbHDwieHae",
+  "tags": []
+}
